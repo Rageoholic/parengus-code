@@ -5,9 +5,20 @@ md_to_pdf.py — Convert a Markdown file to a styled PDF.
 Usage:
     uv run --with markdown --with weasyprint tools/md_to_pdf.py INPUT.md
     uv run --with markdown --with weasyprint tools/md_to_pdf.py INPUT.md OUT.pdf
+
+Styling lives in tools/pdf.css (override with --css). Document shape:
+
+    # Title                      <- title page
+    **Subtitle**                 <- title page
+    *Notes, e.g. AI disclosure*  <- title page
+    ---                          <- (optional) ends the title block
+    ## 1. Section                <- each h2 starts a page and is listed
+    ### 1.1 Subsection          <-   in the generated contents (h2/h3)
 """
 
 import argparse
+import datetime
+import html
 import os
 import re
 import sys
@@ -36,259 +47,9 @@ if sys.platform == "win32":
             break
 
 import markdown
-from weasyprint import HTML
+from weasyprint import CSS, HTML
 
-# ---------------------------------------------------------------------------
-# CSS
-# ---------------------------------------------------------------------------
-
-CSS = """
-@font-face {
-    font-family: 'FallbackSans';
-    src: local('Segoe UI'), local('Inter'), local('Helvetica Neue'),
-         local('Arial');
-}
-
-@page {
-    size: A4;
-    margin: 2.8cm 3cm 2.8cm 3cm;
-}
-
-@page :first {
-    margin-top: 4cm;
-}
-
-@page {
-    @bottom-center {
-        content: counter(page);
-        font-family: 'Segoe UI', 'Inter', Arial, sans-serif;
-        font-size: 8.5pt;
-        color: #999;
-    }
-}
-
-* {
-    box-sizing: border-box;
-}
-
-body {
-    font-family: Georgia, 'Times New Roman', serif;
-    font-size: 10.5pt;
-    line-height: 1.75;
-    color: #1a1a1a;
-    margin: 0;
-    padding: 0;
-}
-
-/* ---- Title block ---- */
-
-h1 {
-    font-family: 'Segoe UI', 'Inter', Arial, sans-serif;
-    font-size: 38pt;
-    font-weight: 800;
-    text-align: center;
-    text-transform: uppercase;
-    letter-spacing: 6pt;
-    color: #0d0d0d;
-    margin-top: 0;
-    margin-bottom: 0.15em;
-    border: none;
-    line-height: 1.1;
-}
-
-/* Subtitle + author lines immediately after h1 */
-h1 + p,
-h1 + p + p {
-    text-align: center;
-    font-family: 'Segoe UI', 'Inter', Arial, sans-serif;
-    font-size: 10.5pt;
-    color: #555;
-    margin-top: 0.1em;
-    margin-bottom: 0.2em;
-    line-height: 1.5;
-}
-
-/* Horizontal rule separating title block from body */
-h1 ~ hr:first-of-type {
-    margin-top: 1.8em;
-    margin-bottom: 0;
-    border: none;
-    border-top: 2px solid #222;
-}
-
-/* ---- Section headings ---- */
-
-h2 {
-    font-family: 'Segoe UI', 'Inter', Arial, sans-serif;
-    font-size: 15pt;
-    font-weight: 700;
-    color: #111;
-    margin-top: 0;
-    margin-bottom: 0.5em;
-    padding-bottom: 0.25em;
-    border-bottom: 2px solid #222;
-    line-height: 1.2;
-    break-before: page;
-    page-break-before: always;
-    break-after: avoid;
-    page-break-after: avoid;
-}
-
-h2.no-break {
-    break-before: auto;
-    page-break-before: auto;
-}
-
-h3 {
-    font-family: 'Segoe UI', 'Inter', Arial, sans-serif;
-    font-size: 12pt;
-    font-weight: 700;
-    color: #1a1a1a;
-    margin-top: 1.6em;
-    margin-bottom: 0.35em;
-    line-height: 1.3;
-    break-after: avoid;
-    page-break-after: avoid;
-}
-
-h4 {
-    font-family: 'Segoe UI', 'Inter', Arial, sans-serif;
-    font-size: 10.5pt;
-    font-weight: 600;
-    font-style: italic;
-    color: #333;
-    margin-top: 1.3em;
-    margin-bottom: 0.3em;
-    line-height: 1.3;
-    break-after: avoid;
-    page-break-after: avoid;
-}
-
-/* ---- Body text ---- */
-
-p {
-    margin-top: 0;
-    margin-bottom: 0.8em;
-    orphans: 3;
-    widows: 3;
-}
-
-hr {
-    border: none;
-    border-top: 1px solid #ccc;
-    margin: 1.8em 0;
-}
-
-/* ---- Lists ---- */
-
-ul, ol {
-    padding-left: 1.6em;
-    margin-top: 0.3em;
-    margin-bottom: 0.8em;
-}
-
-li {
-    margin-bottom: 0.3em;
-    line-height: 1.65;
-}
-
-li > p {
-    margin-bottom: 0.2em;
-}
-
-/* ---- Blockquotes ---- */
-
-blockquote {
-    margin: 1.4em 0;
-    padding: 0.75em 1.1em;
-    border-left: 4px solid #444;
-    background-color: #f5f5f5;
-    color: #2a2a2a;
-    font-style: italic;
-    border-radius: 0 3px 3px 0;
-    break-inside: avoid;
-    page-break-inside: avoid;
-}
-
-blockquote p {
-    margin: 0 0 0.3em 0;
-    line-height: 1.6;
-}
-
-blockquote p:last-child {
-    margin-bottom: 0;
-}
-
-blockquote strong {
-    font-style: normal;
-    color: #111;
-}
-
-/* ---- Inline ---- */
-
-strong {
-    font-weight: 700;
-    color: #0d0d0d;
-}
-
-em {
-    font-style: italic;
-}
-
-code {
-    font-family: 'Consolas', 'Courier New', monospace;
-    font-size: 9pt;
-    background: #f0f0f0;
-    padding: 0.1em 0.3em;
-    border-radius: 2px;
-}
-
-pre {
-    background: #f4f4f4;
-    border: 1px solid #ddd;
-    border-radius: 3px;
-    padding: 0.8em 1em;
-    font-family: 'Consolas', 'Courier New', monospace;
-    font-size: 9pt;
-    line-height: 1.5;
-    overflow-x: auto;
-    break-inside: avoid;
-    page-break-inside: avoid;
-}
-
-/* ---- Tables ---- */
-
-table {
-    width: 100%;
-    border-collapse: collapse;
-    margin: 1em 0;
-    font-size: 9.5pt;
-    break-inside: avoid;
-    page-break-inside: avoid;
-}
-
-th {
-    background: #222;
-    color: #fff;
-    font-family: 'Segoe UI', 'Inter', Arial, sans-serif;
-    font-weight: 600;
-    padding: 0.4em 0.7em;
-    text-align: left;
-}
-
-td {
-    padding: 0.35em 0.7em;
-    border-bottom: 1px solid #ddd;
-}
-
-tr:nth-child(even) td {
-    background: #f9f9f9;
-}
-"""
-
-# ---------------------------------------------------------------------------
-# Markdown extensions
-# ---------------------------------------------------------------------------
+DEFAULT_CSS = Path(__file__).with_name("pdf.css")
 
 MD_EXTENSIONS = [
     "extra",
@@ -297,45 +58,107 @@ MD_EXTENSIONS = [
     "toc",
 ]
 
+# The title block ends at the first rule or heading after the h1.
+TITLE_END = re.compile(r"<hr\s*/?>|<h[2-6][\s>]")
+
 
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
 
-def load_markdown(path: Path) -> str:
-    return path.read_text(encoding="utf-8")
-
-
-def md_to_html_fragment(md_str: str) -> str:
+def md_to_html_fragment(md_str: str) -> tuple[str, list[dict]]:
     md = markdown.Markdown(extensions=MD_EXTENSIONS)
-    return md.convert(md_str)
+    fragment = md.convert(md_str)
+    return fragment, md.toc_tokens
 
 
-def suppress_first_h2_break(html: str) -> str:
-    """Add class="no-break" to the first <h2> so it doesn't
-    force a blank first page."""
-    return re.sub(r"<h2>", '<h2 class="no-break">', html, count=1)
+def split_title(fragment: str) -> tuple[str, str]:
+    """Split the fragment into (title block, body).
+
+    The title block is a leading h1 plus whatever follows it up to the
+    first <hr> (which is dropped) or heading. Without a leading h1 there
+    is no title block."""
+    stripped = fragment.lstrip()
+    if not stripped.startswith("<h1"):
+        return "", fragment
+    h1_end = stripped.index("</h1>") + len("</h1>")
+    m = TITLE_END.search(stripped, h1_end)
+    if m is None:
+        return stripped, ""
+    title = stripped[: m.start()]
+    rest = stripped[m.start():]
+    if m.group(0).startswith("<hr"):
+        rest = rest[m.end() - m.start():]
+    return title, rest
 
 
-def build_full_html(fragment: str, title: str = "Document") -> str:
-    fragment = suppress_first_h2_break(fragment)
+def flatten_toc(tokens: list[dict], max_level: int) -> list[dict]:
+    out = []
+    for tok in tokens:
+        if 2 <= tok["level"] <= max_level:
+            out.append(tok)
+        out.extend(flatten_toc(tok["children"], max_level))
+    return out
+
+
+def build_toc(tokens: list[dict], max_level: int = 3) -> str:
+    entries = flatten_toc(tokens, max_level)
+    if not entries:
+        return ""
+    items = "\n".join(
+        f'  <li class="toc-h{t["level"]}">'
+        f'<a href="#{html.escape(t["id"])}">{t["name"]}</a></li>'
+        for t in entries
+    )
     return (
+        '<nav class="toc">\n<h2>Contents</h2>\n'
+        f"<ul>\n{items}\n</ul>\n</nav>\n"
+    )
+
+
+def h1_text(title_html: str, fallback: str) -> str:
+    m = re.search(r"<h1[^>]*>(.*?)</h1>", title_html, re.S)
+    if not m:
+        return fallback
+    return html.unescape(re.sub(r"<[^>]+>", "", m.group(1))).strip()
+
+
+def build_full_html(
+    fragment: str, toc_tokens: list[dict], fallback_title: str, toc: bool
+) -> tuple[str, str]:
+    title, body = split_title(fragment)
+    doc_title = h1_text(title, fallback_title)
+    parts = []
+    if title:
+        rendered = datetime.date.today().isoformat()
+        parts.append(
+            '<section class="title-page">\n'
+            f"{title}\n"
+            f'<div class="rendered">Rendered {rendered}</div>\n'
+            "</section>"
+        )
+    if toc:
+        parts.append(build_toc(toc_tokens))
+    parts.append(f"<main>\n{body}\n</main>")
+    page = (
         "<!DOCTYPE html>\n"
         '<html lang="en">\n'
         "<head>\n"
         '  <meta charset="utf-8">\n'
-        f"  <title>{title}</title>\n"
-        f"  <style>{CSS}</style>\n"
+        f"  <title>{html.escape(doc_title)}</title>\n"
         "</head>\n"
         "<body>\n"
-        f"{fragment}\n"
-        "</body>\n"
+        + "\n".join(parts)
+        + "\n</body>\n"
         "</html>"
     )
+    return page, doc_title
 
 
-def render_pdf(html_str: str, out_path: Path) -> None:
-    HTML(string=html_str).write_pdf(str(out_path))
+def render_pdf(html_str: str, css_path: Path, out_path: Path) -> None:
+    HTML(string=html_str).write_pdf(
+        str(out_path), stylesheets=[CSS(filename=str(css_path))]
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -356,6 +179,17 @@ def parse_args() -> argparse.Namespace:
             "(default: same name as input, .pdf extension)"
         ),
     )
+    p.add_argument(
+        "--css",
+        type=Path,
+        default=DEFAULT_CSS,
+        help=f"Style sheet (default: {DEFAULT_CSS.name} next to this script)",
+    )
+    p.add_argument(
+        "--no-toc",
+        action="store_true",
+        help="Skip the generated table of contents",
+    )
     return p.parse_args()
 
 
@@ -364,14 +198,18 @@ def main() -> None:
 
     if not args.input.exists():
         sys.exit(f"Error: {args.input} does not exist")
+    if not args.css.exists():
+        sys.exit(f"Error: {args.css} does not exist")
 
     out = args.output or args.input.with_suffix(".pdf")
     out.parent.mkdir(parents=True, exist_ok=True)
 
-    md_str = load_markdown(args.input)
-    fragment = md_to_html_fragment(md_str)
-    html = build_full_html(fragment, title=args.input.stem)
-    render_pdf(html, out)
+    md_str = args.input.read_text(encoding="utf-8")
+    fragment, toc_tokens = md_to_html_fragment(md_str)
+    page, _ = build_full_html(
+        fragment, toc_tokens, args.input.stem, toc=not args.no_toc
+    )
+    render_pdf(page, args.css, out)
 
     print(f"Written: {out}")
 
