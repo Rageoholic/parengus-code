@@ -75,7 +75,7 @@ fn rot_mat_to_quat(r: [[f32; 3]; 3]) -> [f32; 4] {
 
 fn gen_normals(positions: &[[f32; 3]], indices: &[u32]) -> Vec<[f32; 3]> {
     let mut acc = vec![Vec3::<f32>::broadcast(0.0); positions.len()];
-    for tri in indices.chunks_exact(3) {
+    for tri in indices.as_chunks::<3>().0 {
         let [i0, i1, i2] = [tri[0] as usize, tri[1] as usize, tri[2] as usize];
         let e1 = Vec3::from(positions[i1]) - Vec3::from(positions[i0]);
         let e2 = Vec3::from(positions[i2]) - Vec3::from(positions[i0]);

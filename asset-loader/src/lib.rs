@@ -193,8 +193,8 @@ impl Iterator for PositionsIter {
     fn next(&mut self) -> Option<Self::Item> {
         self.0.next().map(|chunk| {
             let mut elem = [0f32; 3];
-            for (i, b) in chunk.chunks_exact(4).enumerate() {
-                elem[i] = f32::from_le_bytes(b.try_into().unwrap());
+            for (i, b) in chunk.as_chunks::<4>().0.iter().enumerate() {
+                elem[i] = f32::from_le_bytes(*b);
             }
             elem
         })
@@ -211,8 +211,8 @@ impl Iterator for NormalsIter {
     fn next(&mut self) -> Option<Self::Item> {
         self.0.next().map(|chunk| {
             let mut elem = [0f32; 3];
-            for (i, b) in chunk.chunks_exact(4).enumerate() {
-                elem[i] = f32::from_le_bytes(b.try_into().unwrap());
+            for (i, b) in chunk.as_chunks::<4>().0.iter().enumerate() {
+                elem[i] = f32::from_le_bytes(*b);
             }
             elem
         })
@@ -229,8 +229,8 @@ impl Iterator for TangentsIter {
     fn next(&mut self) -> Option<Self::Item> {
         self.0.next().map(|chunk| {
             let mut elem = [0f32; 4];
-            for (i, b) in chunk.chunks_exact(4).enumerate() {
-                elem[i] = f32::from_le_bytes(b.try_into().unwrap());
+            for (i, b) in chunk.as_chunks::<4>().0.iter().enumerate() {
+                elem[i] = f32::from_le_bytes(*b);
             }
             elem
         })
@@ -247,8 +247,8 @@ impl Iterator for TexCoords2Iter {
     fn next(&mut self) -> Option<Self::Item> {
         self.0.next().map(|chunk| {
             let mut elem = [0f32; 2];
-            for (i, b) in chunk.chunks_exact(4).enumerate() {
-                elem[i] = f32::from_le_bytes(b.try_into().unwrap());
+            for (i, b) in chunk.as_chunks::<4>().0.iter().enumerate() {
+                elem[i] = f32::from_le_bytes(*b);
             }
             elem
         })
@@ -516,7 +516,7 @@ impl MeshAsset {
                 )));
             }
             let mut out = Vec::new();
-            for chunk in raw.chunks_exact(48) {
+            for chunk in raw.as_chunks::<48>().0 {
                 let mut floats = [0f32; 10];
                 for i in 0..10 {
                     floats[i] = f32::from_le_bytes(
@@ -554,7 +554,7 @@ impl MeshAsset {
                 )));
             }
             let mut out = Vec::new();
-            for chunk in raw.chunks_exact(56) {
+            for chunk in raw.as_chunks::<56>().0 {
                 let mut vals = [0f32; 14];
                 for i in 0..14 {
                     vals[i] = f32::from_le_bytes(
@@ -581,12 +581,10 @@ impl MeshAsset {
                     raw.len()
                 )));
             }
-            raw.chunks_exact(8)
-                .map(|c| {
-                    AssetId::from_hash(u64::from_le_bytes(
-                        c.try_into().unwrap(),
-                    ))
-                })
+            raw.as_chunks::<8>()
+                .0
+                .iter()
+                .map(|c| AssetId::from_hash(u64::from_le_bytes(*c)))
                 .collect()
         } else {
             Vec::new()
@@ -805,7 +803,7 @@ fn decode_tex_refs(
         )));
     }
     let mut out = Vec::with_capacity(count);
-    for chunk in raw.chunks_exact(12) {
+    for chunk in raw.as_chunks::<12>().0 {
         let role_raw = u32::from_le_bytes(chunk[0..4].try_into().unwrap());
         let id_raw = u64::from_le_bytes(chunk[4..12].try_into().unwrap());
         let role = TexRole::from_u32(role_raw)

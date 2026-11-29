@@ -251,7 +251,9 @@ fn encode_mip(
             // basis treat them as ch0 and ch1.
             if format == TexFormat::Bc5 {
                 let rg: Vec<u8> = rgba
-                    .chunks_exact(4)
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
                     .flat_map(|px| [px[0], px[1]])
                     .collect();
                 params.source_image_mut(0).init(&rg, w, h, 2);
